@@ -386,24 +386,46 @@ RUN systemctl set-default multi-user.target \
     && systemctl enable tailscaled.service \
     && systemctl enable ts-hosts-sync.timer \
     && (systemctl mask gdm3.service 2>/dev/null || true) \
-    && (systemctl mask cups.service cups.socket cups.path cups-browsed.service \
-        2>/dev/null || true) \
     && echo 'DISABLE_AUTOUPDATER=1' >> /etc/environment
 
-# CUPS: masked above, and capped here in case anything ever unmasks it.
+# CUPS: masked below, and capped here in case anything ever unmasks it.
 # An agent container has no printer, but ubuntu-desktop-minimal's recommends
 # pull in cups-daemon anyway and systemd starts it. On an agent whose rootfs
 # carries the sysbox ID-shift fault, /usr/lib/cups/notifier/dbus reads as
 # uid 65534, cupsd's security check refuses to run a notifier it cannot trust,
 # and the dbus subscription retries forever - two log lines per iteration with
 # no backoff. That filled /var/log/cups/error_log to ~50 GB on each of four
-# agents (202 GB total) and took the host to 100% full, twice.
+# agents (202 GB total) and took the host to 100% full, at least twice.
 #
-# The journald cap below does not cover this: cupsd writes error_log itself
-# instead of going through the journal, so the existing cap never saw it.
-# MaxLogSize makes cupsd rotate at 16 MB and keep one generation, bounding the
-# damage to ~32 MB per agent even if the retry loop ever returns.
-RUN printf 'MaxLogSize 16m\nMaxLogFiles 1\n' >> /etc/cups/cupsd.conf 2>/dev/null || true
+# 2026-09-08: the mask above (`systemctl mask` in a RUN step) and this cap
+# were both silently no-ops. `systemctl mask` needs a live systemd/dbus to
+# actually write anything - there isn't one during `docker build`, so it
+# just failed and `|| true` swallowed it. Verified on a fresh container from
+# this exact image: cups.service still `enabled`, MaxLogSize still `0`. Every
+# agent built from this image - not just old ones - carries the live bug.
+#
+# Fix: mask by symlinking straight to /dev/null, which needs no running
+# systemd, just a filesystem write - reliable at build time. And strip any
+# pre-existing MaxLogSize line before appending ours, in case cupsd's config
+# parser takes the first match rather than the last (unconfirmed which one
+# caused the original failure, so don't leave it to chance).
+#
+# The journald cap elsewhere does not cover this: cupsd writes error_log
+# itself instead of going through the journal, so that cap never saw it.
+RUN for u in cups.service cups.socket cups.path cups-browsed.service; do \
+        ln -sf /dev/null /etc/systemd/system/$u; \
+    done \
+    && mkdir -p /etc/cups \
+    && (sed -i '/MaxLogSize/d' /etc/cups/cupsd.conf 2>/dev/null || true) \
+    && printf 'MaxLogSize 16m\nMaxLogFiles 1\n' >> /etc/cups/cupsd.conf
+
+# Belt-and-suspenders: an agent container has no legitimate use for cups at
+# all, so remove the package outright rather than relying solely on masking
+# to hold. Pin it so a later `apt-get install`/upgrade step can't quietly
+# reinstall it as a recommends of some other package.
+RUN apt-get purge -y cups-daemon cups-client cups-common cups-browsed 2>/dev/null || true \
+    && printf 'Package: cups-daemon cups-client cups-common cups-browsed\nPin: release *\nPin-Priority: -1\n' \
+        > /etc/apt/preferences.d/no-cups
 
 # No GDM means GNOME can't lock the screen and nags "Screen Lock disabled" at
 # login. Disable lock/idle-blanking entirely (ephemeral agent desktops).
