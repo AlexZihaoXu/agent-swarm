@@ -1,0 +1,17 @@
+# Rewrite Docker's /etc/resolv.conf so a lost upstream reply costs ~1 s, not
+# ~4 s (see /usr/local/bin/agent-dns). Docker regenerates the file on every
+# container start, so this runs on every boot, before anything does lookups.
+[Unit]
+Description=Fail over between DNS upstreams in 1 s instead of 4 s
+DefaultDependencies=no
+After=local-fs.target
+Before=network-pre.target nss-lookup.target agent-terminals.service tailscaled.service
+Wants=nss-lookup.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/agent-dns
+
+[Install]
+WantedBy=multi-user.target

@@ -402,6 +402,14 @@ host ports.
   Docker-assigned ephemeral host ports on `127.0.0.1`, for host-dev on macOS
   where a host process can't route to container DNS). Spawned agents are tagged
   with the stack's compose project so Docker UIs nest them under the dashboard.
+- **Agent DNS: public upstreams, 1 s failover** — agents resolve external names
+  via `1.1.1.1` / `8.8.8.8` (never the host resolver, so the host's tailnet names
+  stay out of reach). Docker's embedded resolver tries those one at a time with a
+  4 s timeout, so a single lost UDP reply used to stall a lookup ~4 s. The
+  `agent-dns` boot unit keeps `127.0.0.11` first (container names) and lists the
+  same upstreams after it in reverse order with `timeout:1`, capping a lost reply
+  or a dead upstream at ~1 s. It runs on every boot because Docker regenerates
+  `/etc/resolv.conf` on each start.
 
 ## Authentication
 

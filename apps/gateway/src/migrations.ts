@@ -503,6 +503,33 @@ export const migrations: Migration[] = [
       );
     },
   },
+  {
+    version: 32,
+    name: 'dns: fail over between upstreams in 1 s instead of 4 s',
+    apply: async (ctx) => {
+      // Docker's embedded resolver (127.0.0.11) tries the upstreams one at a
+      // time with a 4 s timeout, and glibc waits 5 s on it, so one dropped UDP
+      // reply from 1.1.1.1 stalled a lookup ~4 s and an outage of it stalled
+      // every lookup. agent-dns keeps 127.0.0.11 first and lists the same
+      // upstreams after it in reverse order with timeout:1, so glibc moves on
+      // after 1 s. Docker regenerates resolv.conf on every start, hence a
+      // boot-time unit rather than a one-off edit. Nothing is restarted: glibc
+      // re-reads resolv.conf when it changes, so new lookups pick it up now.
+      // Staged through /opt/agent-runtime, like migration 31 (putArchive can't
+      // write into a lower sysbox image layer).
+      await ctx.putFile('agent-dns.sh', '/opt/agent-runtime/agent-dns.sh');
+      await ctx.putFile('agent-dns.service', '/opt/agent-runtime/agent-dns.service');
+      await ctx.exec(
+        [
+          'install -m 0755 /opt/agent-runtime/agent-dns.sh /usr/local/bin/agent-dns',
+          'install -m 0644 /opt/agent-runtime/agent-dns.service /etc/systemd/system/agent-dns.service',
+          'systemctl daemon-reload',
+          'systemctl enable agent-dns.service',
+          'systemctl start agent-dns.service',
+        ].join(' && '),
+      );
+    },
+  },
 ];
 
 /** Highest migration version (the version a fully up-to-date agent is at). */

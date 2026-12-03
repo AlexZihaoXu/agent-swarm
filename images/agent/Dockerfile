@@ -199,6 +199,12 @@ COPY agent-set-timezone.sh /usr/local/bin/agent-set-timezone
 RUN chmod +x /usr/local/bin/agent-set-timezone
 COPY agent-timezone.service /etc/systemd/system/agent-timezone.service
 
+# Fail over between DNS upstreams in ~1 s instead of Docker's 4 s: rewrites the
+# resolv.conf Docker regenerates on every start (see agent-dns.sh).
+COPY agent-dns.sh /usr/local/bin/agent-dns
+RUN chmod +x /usr/local/bin/agent-dns
+COPY agent-dns.service /etc/systemd/system/agent-dns.service
+
 # Agent terminal supervisor: multi-session pty over WebSocket (node-pty + ws).
 # node-pty is a native addon — build-essential + python3 (installed above) build it.
 COPY runtime /opt/agent-runtime
@@ -380,6 +386,7 @@ RUN systemctl set-default multi-user.target \
     && systemctl enable tigervncserver@:1.service \
     && systemctl enable novnc.service \
     && systemctl enable agent-timezone.service \
+    && systemctl enable agent-dns.service \
     && systemctl enable agent-gpu.service \
     && systemctl enable agent-terminals.service \
     && systemctl enable tailscale-restore.service \
