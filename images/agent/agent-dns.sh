@@ -1,5 +1,5 @@
 #!/bin/sh
-# Make DNS lookups survive a lost upstream reply.
+# Make DNS lookups survive lost upstream replies.
 #
 # Docker points the container at its embedded resolver (127.0.0.11), which
 # forwards to the upstreams the gateway set (HostConfig.Dns, e.g. 1.1.1.1 then
@@ -23,7 +23,17 @@ set -eu
 CONF=/etc/resolv.conf
 MARK='# agent-dns: managed'
 
-# Already rewritten since the last start? Docker's regenerated file lacks the mark.
+# 1) Send DNS without the IP Don't-Fragment flag. Docker's embedded resolver
+# forwards from inside this network namespace, and on this network UDP to
+# 1.1.1.1 that carries DF periodically goes unanswered for ~60 s at a time,
+# while the same queries without DF are answered (measured: 14 failed lookups
+# with DF vs 0 without, over 30 min). The setting is per network namespace and
+# a container start creates a fresh one, so it is applied on every boot. It
+# also turns off path-MTU discovery for this container's TCP, which is
+# harmless at a standard 1500-byte path MTU.
+sysctl -qw net.ipv4.ip_no_pmtu_disc=1 2>/dev/null || echo "agent-dns: could not set ip_no_pmtu_disc" >&2
+
+# 2) Already rewritten since the last start? Docker's regenerated file lacks the mark.
 grep -qF "$MARK" "$CONF" 2>/dev/null && exit 0
 
 # Docker records the upstreams it forwards to, in order, as "# ExtServers: [a b]"

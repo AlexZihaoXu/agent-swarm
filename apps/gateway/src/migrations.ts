@@ -505,7 +505,7 @@ export const migrations: Migration[] = [
   },
   {
     version: 32,
-    name: 'dns: fail over between upstreams in 1 s instead of 4 s',
+    name: "dns: send without Don't-Fragment and fail over between upstreams in 1 s",
     apply: async (ctx) => {
       // Docker's embedded resolver (127.0.0.11) tries the upstreams one at a
       // time with a 4 s timeout, and glibc waits 5 s on it, so one dropped UDP
@@ -515,6 +515,8 @@ export const migrations: Migration[] = [
       // after 1 s. Docker regenerates resolv.conf on every start, hence a
       // boot-time unit rather than a one-off edit. Nothing is restarted: glibc
       // re-reads resolv.conf when it changes, so new lookups pick it up now.
+      // agent-dns also clears DF on the container's DNS (net.ipv4.ip_no_pmtu_disc):
+      // UDP to 1.1.1.1 carrying DF went unanswered for ~60 s at a time here.
       // Staged through /opt/agent-runtime, like migration 31 (putArchive can't
       // write into a lower sysbox image layer).
       await ctx.putFile('agent-dns.sh', '/opt/agent-runtime/agent-dns.sh');

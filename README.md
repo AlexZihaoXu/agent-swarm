@@ -408,8 +408,11 @@ host ports.
   4 s timeout, so a single lost UDP reply used to stall a lookup ~4 s. The
   `agent-dns` boot unit keeps `127.0.0.11` first (container names) and lists the
   same upstreams after it in reverse order with `timeout:1`, capping a lost reply
-  or a dead upstream at ~1 s. It runs on every boot because Docker regenerates
-  `/etc/resolv.conf` on each start.
+  or a dead upstream at ~1 s. It also sets `net.ipv4.ip_no_pmtu_disc=1` in the
+  agent's network namespace so DNS goes out without the Don't-Fragment flag: on
+  the reference network, UDP to `1.1.1.1` carrying DF went unanswered for ~60 s
+  at a time. It runs on every boot because Docker regenerates `/etc/resolv.conf`
+  and the network namespace on each start.
 
 ## Authentication
 
