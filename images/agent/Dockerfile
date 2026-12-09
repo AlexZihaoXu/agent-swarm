@@ -20,10 +20,12 @@ RUN apt-get update \
        dbus-user-session \
     && apt-get install -y --no-install-recommends \
        ca-certificates curl gnupg git sudo nano \
+    && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 
-# Node.js 20 (Claude Code needs Node >=18) + Claude Code CLI
-RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
+# Node.js 22 LTS (Claude Code needs Node >=18; 20 reached end of life in April
+# 2026) + Claude Code CLI
+RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && npm install -g @anthropic-ai/claude-code \
     && rm -rf /var/lib/apt/lists/*
@@ -120,8 +122,12 @@ RUN set -eux; \
       ffmpeg build-essential python3-pip python3-venv pipx \
       jq unzip zip wget htop vim ripgrep imagemagick tree xdotool \
     ; \
+    # The launcher was code.desktop until VS Code 1.150 (December 2026) renamed
+    # it com.microsoft.VSCode.desktop; patch whichever this release ships.
+    VSCODE_DESKTOP="$(ls /usr/share/applications/com.microsoft.VSCode.desktop /usr/share/applications/code.desktop 2>/dev/null | head -1)"; \
+    test -n "$VSCODE_DESKTOP"; \
     sed -i -E 's#^Exec=/usr/share/code/code#Exec=/usr/share/code/code --no-sandbox --password-store=basic#' \
-      /usr/share/applications/code.desktop; \
+      "$VSCODE_DESKTOP"; \
     rm -rf /var/lib/apt/lists/*
 
 # Also wrap the `code` CLI so terminal launches use the basic password store
@@ -138,10 +144,11 @@ RUN curl -LsSf https://astral.sh/uv/install.sh \
 RUN set -eux; \
     ARCH="$(dpkg --print-architecture)"; \
     if [ "$ARCH" = "amd64" ]; then BROWSER=google-chrome.desktop; else BROWSER=chromium.desktop; fi; \
+    VSCODE="$(basename "$(ls /usr/share/applications/com.microsoft.VSCode.desktop /usr/share/applications/code.desktop 2>/dev/null | head -1)")"; \
     mkdir -p /etc/dconf/profile /etc/dconf/db/local.d; \
     printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user; \
-    printf "[org/gnome/shell]\nfavorite-apps=['%s', 'code.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop']\n" \
-      "$BROWSER" > /etc/dconf/db/local.d/00-favorite-apps; \
+    printf "[org/gnome/shell]\nfavorite-apps=['%s', '%s', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop']\n" \
+      "$BROWSER" "$VSCODE" > /etc/dconf/db/local.d/00-favorite-apps; \
     dconf update
 
 # Non-root agent user (uid 1000). Ubuntu 24.04 ships a default `ubuntu` user at
@@ -430,8 +437,10 @@ RUN for u in cups.service cups.socket cups.path cups-browsed.service; do \
 # all, so remove the package outright rather than relying solely on masking
 # to hold. Pin it so a later `apt-get install`/upgrade step can't quietly
 # reinstall it as a recommends of some other package.
-RUN apt-get purge -y cups-daemon cups-client cups-common cups-browsed 2>/dev/null || true \
-    && printf 'Package: cups-daemon cups-client cups-common cups-browsed\nPin: release *\nPin-Priority: -1\n' \
+# ipp-usb (driverless USB printing/scanning) goes with it: nothing in an agent
+# talks to USB printers, and its Go binary carries an old, vulnerable stdlib.
+RUN apt-get purge -y cups-daemon cups-client cups-common cups-browsed ipp-usb 2>/dev/null || true \
+    && printf 'Package: cups-daemon cups-client cups-common cups-browsed ipp-usb\nPin: release *\nPin-Priority: -1\n' \
         > /etc/apt/preferences.d/no-cups
 
 # No GDM means GNOME can't lock the screen and nags "Screen Lock disabled" at
@@ -439,6 +448,11 @@ RUN apt-get purge -y cups-daemon cups-client cups-common cups-browsed 2>/dev/nul
 RUN printf '[org/gnome/desktop/screensaver]\nlock-enabled=false\nidle-activation-enabled=false\n\n[org/gnome/desktop/session]\nidle-delay=uint32 0\n\n[org/gnome/desktop/lockdown]\ndisable-lock-screen=true\n' \
       > /etc/dconf/db/local.d/01-no-screen-lock \
     && dconf update
+
+# The npm that ships with Node bundles its own copies of tar, cross-spawn and
+# friends, which lag behind their fixes. Update npm itself (late in the file,
+# so the layers above stay cached).
+RUN npm install -g npm@latest --no-audit --no-fund && npm cache clean --force
 
 EXPOSE 6080 7681
 STOPSIGNAL SIGRTMIN+3

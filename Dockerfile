@@ -22,8 +22,10 @@ RUN pnpm --filter @agent-swarm/gateway build \
 FROM node:22-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
-# 7z, for packaging/restoring agent disks.
+# 7z, for packaging/restoring agent disks. The upgrade picks up Debian security
+# fixes the base image has not been rebuilt with yet.
 RUN apt-get update \
+  && apt-get upgrade -y \
   && apt-get install -y --no-install-recommends p7zip-full \
   && rm -rf /var/lib/apt/lists/*
 # Where the gateway finds the agent build context and persists runtime settings.
@@ -35,7 +37,12 @@ COPY images/agent ./agent-context
 
 # gateway/ — compiled gateway + its runtime deps (flat node_modules).
 COPY apps/gateway/package.json ./gateway/package.json
-RUN cd gateway && npm install --omit=dev --no-audit --no-fund
+# npm itself is then removed: nothing at runtime uses it, and its bundled
+# dependencies (tar, cross-spawn, sigstore, ...) were most of this image's
+# vulnerability findings.
+RUN cd gateway && npm install --omit=dev --no-audit --no-fund \
+  && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack ~/.npm
 COPY --from=build /repo/apps/gateway/dist ./gateway/dist
 
 # dashboard/ — Next.js standalone bundle (self-contained server + node_modules).

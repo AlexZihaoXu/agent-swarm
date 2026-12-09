@@ -26,5 +26,11 @@
     "prettier": "~3.8.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.73.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "next>postcss": "^8.5.18",
+      "dompurify": "^3.5.0"
+    }
   }
 }

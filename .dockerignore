@@ -5,6 +5,8 @@
 **/coverage
 **/*.log
 .git
+# Agents' persistent disks (their homes, shared volumes, secrets): never build context.
+.swarm_data
 .env
 .env.*.local
 # images/agent is bundled into the dashboard image as the agent build context,
